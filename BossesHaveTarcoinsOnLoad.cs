@@ -11,6 +11,7 @@ namespace BossesHaveTarcoins;
 [Injectable(TypePriority = OnLoadOrder.PostLoad + 1)]
 public class BossesHaveTarcoinsOnLoad(
     BotTable botTable,
+    GlobalTable globalTable,
     BotConfig botConfig,
     TarcoinsModConfig config,
     ConfigProvider configProvider)
@@ -20,22 +21,43 @@ public class BossesHaveTarcoinsOnLoad(
 
     public Task OnLoadAsync(CancellationToken cancellationToken)
     {
-        if (!botConfig.CurrencyStackSize.TryGetValue("default", out var defaultStackSizes))
-        {
-            defaultStackSizes = new Dictionary<string, Dictionary<string, double>>();
-            botConfig.CurrencyStackSize.Add("default", defaultStackSizes);
-        }
-
-        defaultStackSizes.TryAdd(ItemTpl.MONEY_TARCOIN, new Dictionary<string, double> { { "1", 1 }, { "3", 1 }, { "5", 1 }, { "10", 1 } });
-
-        EditBots(config.TarcoinChance, config.IncludeFollowers);
-        configProvider.SettingsSaved = EditBots;
+        ApplySettings(config);
+        configProvider.SettingsSaved = ApplySettings;
 
         return Task.CompletedTask;
     }
 
-    private void EditBots(double chance, bool includeFollowers)
+    private void ApplySettings(TarcoinsModConfig settings)
     {
+        var globalConfig = globalTable.Configuration;
+        var restrictions = globalConfig.RestrictionsInRaid;
+        var tarcoinRestriction = Array.Find(restrictions, entry => entry.TemplateId == ItemTpl.MONEY_TARCOIN);
+        if (tarcoinRestriction is null)
+        {
+            globalConfig.RestrictionsInRaid = [.. restrictions, new RestrictionsInRaid { TemplateId = ItemTpl.MONEY_TARCOIN, MaxInRaid = settings.MaxInRaid }];
+        }
+        else
+        {
+            tarcoinRestriction.MaxInRaid = settings.MaxInRaid;
+        }
+
+        EditBots(settings.TarcoinChance, settings.IncludeFollowers, settings.StackSizeWeights);
+    }
+
+    private void EditBots(double chance, bool includeFollowers, Dictionary<int, int> stackSizeWeights)
+    {
+        var currencyStackSize = new Dictionary<string, Dictionary<string, Dictionary<string, double>>>(botConfig.CurrencyStackSize, botConfig.CurrencyStackSize.Comparer);
+        var defaultStackSizes = currencyStackSize.TryGetValue("default", out var existingStackSizes)
+            ? new Dictionary<string, Dictionary<string, double>>(existingStackSizes, existingStackSizes.Comparer)
+            : new Dictionary<string, Dictionary<string, double>>();
+        
+        defaultStackSizes[ItemTpl.MONEY_TARCOIN] = stackSizeWeights.ToDictionary(
+            entry => entry.Key.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            entry => (double)entry.Value);
+        
+        currencyStackSize["default"] = defaultStackSizes;
+        botConfig.CurrencyStackSize = currencyStackSize;
+
         chance = Math.Clamp(chance, 0, 100);
 
         var guaranteedLoot = new Dictionary<string, Dictionary<MongoId, double>>(botConfig.GuaranteedLoot, botConfig.GuaranteedLoot.Comparer);

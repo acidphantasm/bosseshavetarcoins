@@ -10,22 +10,24 @@ public class ConfigProvider(TarcoinsModConfig config) : IOnDIConstruct
 
     private readonly SemaphoreSlim _saveLock = new(1, 1);
 
-    internal Action<double, bool>? SettingsSaved { get; set; }
+    internal Action<TarcoinsModConfig>? SettingsSaved { get; set; }
 
-    public async Task SaveAsync(double chance, bool includeFollowers)
+    public async Task SaveAsync(double chance, bool includeFollowers, Dictionary<int, int> stackSizeWeights, int maxInRaid)
     {
         await _saveLock.WaitAsync();
         try
         {
-            var updatedConfig = new TarcoinsModConfig { TarcoinChance = chance, IncludeFollowers = includeFollowers };
+            var updatedConfig = new TarcoinsModConfig { TarcoinChance = chance, IncludeFollowers = includeFollowers, StackSizeWeights = stackSizeWeights, MaxInRaid = maxInRaid };
             var temporaryPath = ConfigPath + ".tmp";
             try
             {
                 await SaveConfigToDiskAsync(updatedConfig, temporaryPath, CancellationToken.None);
                 File.Move(temporaryPath, ConfigPath, true);
-                SettingsSaved?.Invoke(chance, includeFollowers);
+                SettingsSaved?.Invoke(updatedConfig);
                 config.TarcoinChance = chance;
                 config.IncludeFollowers = includeFollowers;
+                config.StackSizeWeights = stackSizeWeights;
+                config.MaxInRaid = maxInRaid;
             }
             finally
             {
@@ -57,7 +59,17 @@ public class ConfigProvider(TarcoinsModConfig config) : IOnDIConstruct
         await using FileStream stream = File.OpenRead(ConfigPath);
         var config = await JsonSerializer.DeserializeAsync<TarcoinsModConfig>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ct);
 
-        return config ?? new TarcoinsModConfig();
+        config ??= new TarcoinsModConfig();
+        var weights = config.StackSizeWeights?
+            .Where(entry => entry.Key is >= 1 and <= TarcoinsModConfig.MaxStackSize && entry.Value > 0)
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+        config.StackSizeWeights = weights is { Count: > 0 } ? weights : new TarcoinsModConfig().StackSizeWeights;
+        if (config.MaxInRaid < 1)
+        {
+            config.MaxInRaid = TarcoinsModConfig.DefaultMaxInRaid;
+        }
+
+        return config;
     }
 
     private static async Task SaveConfigToDiskAsync(TarcoinsModConfig config, string path, CancellationToken ct)

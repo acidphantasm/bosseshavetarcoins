@@ -1,4 +1,13 @@
 {
   "TarcoinChance": 50,
-  "IncludeFollowers": false
+  "IncludeFollowers": false,
+  "MaxInRaid": 100,
+  "StackSizeWeights": {
+    "1": 10,
+    "5": 20,
+    "10": 25,
+    "25": 25,
+    "50": 15,
+    "75": 5
+  }
 }

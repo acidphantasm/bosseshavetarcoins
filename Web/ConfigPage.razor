@@ -43,10 +43,45 @@
                     <MudSwitch T="bool" aria-label="Include followers" @bind-Value="IncludeFollowers" Disabled="_saving" Color="Color.Warning" />
                 </div>
             </div>
+            <div class="settings-row">
+                <div>
+                    <div class="settings-label">In-raid carry limit</div>
+                    <p class="settings-description">Maximum TarCoins a player can carry in raid. Restart the game client after changing this setting.</p>
+                </div>
+                <div class="settings-control settings-control-numeric">
+                    <MudNumericField T="int" aria-label="In-raid TarCoin carry limit" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" @bind-Value="MaxInRaid" Disabled="_saving" />
+                </div>
+            </div>
         </div>
 
+        <section class="settings-section settings-stack-sizes" aria-labelledby="stack-sizes-title">
+            <div class="settings-stack-header">
+                <div>
+                    <h2 id="stack-sizes-title" class="settings-label">Stack sizes</h2>
+                    <p class="settings-description">Weights are relative. A weight of 25 out of 100 is a 25% chance. Max Stack Size is 100.</p>
+                </div>
+                <MudButton Class="sic-btn" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddStackSize" Disabled="@(_saving || _stackSizes.Count >= TarcoinsModConfig.MaxStackSize)">Add size</MudButton>
+            </div>
+
+            @{ var totalWeight = _stackSizes.Sum(row => (long)Math.Max(0, row.Weight)); }
+            @foreach (var stackSize in _stackSizes)
+            {
+                <div class="settings-stack-row" @key="stackSize">
+                    <MudNumericField T="int" Label="Count" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" Max="@TarcoinsModConfig.MaxStackSize" @bind-Value="stackSize.Count" Disabled="_saving" />
+                    <MudNumericField T="int" Label="Weight" Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" @bind-Value="stackSize.Weight" Immediate="true" Disabled="_saving" />
+                    <output class="settings-stack-percentage" aria-label="@($"Chance for stack size {stackSize.Count}")">@((totalWeight > 0 ? Math.Max(0, stackSize.Weight) / (double)totalWeight : 0).ToString("0.##%"))</output>
+                    <MudIconButton Class="settings-remove" Icon="@Icons.Material.Filled.DeleteOutline" aria-label="@($"Remove stack size {stackSize.Count}")" OnClick="@(() => _stackSizes.Remove(stackSize))" Disabled="@(_saving || _stackSizes.Count == 1)" />
+                </div>
+            }
+
+            @if (_stackSizesError is not null)
+            {
+                <MudText Color="Color.Error" Typo="Typo.body2" role="alert">@_stackSizesError</MudText>
+            }
+        </section>
+
         <footer class="settings-actions">
-            <p class="settings-note">Saved settings apply to newly generated bots.</p>
+            <p class="settings-note">Drop and stack settings apply to newly generated bots.</p>
             <MudButton Class="sic-btn sic-btn-primary settings-save" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync" Disabled="_saving">@(_saving ? "Saving…" : "Save settings")</MudButton>
         </footer>
     </MudPaper>
@@ -54,14 +89,25 @@
 
 @code {
     private double Chance { get; set; }
+    private int MaxInRaid { get; set; }
     private bool IncludeFollowers { get; set; }
+    private readonly List<StackSizeRow> _stackSizes = new();
+    private string? _stackSizesError;
     private bool _saving;
+
+    private class StackSizeRow(int count, int weight)
+    {
+        public int Count { get; set; } = count;
+        public int Weight { get; set; } = weight;
+    }
     private string _stylesheetUrl = "/acidphantasm-bosseshavetarcoins/config.css";
 
     protected override void OnInitialized()
     {
         Chance = Math.Clamp(Config.TarcoinChance, 0, 100);
         IncludeFollowers = Config.IncludeFollowers;
+        MaxInRaid = Config.MaxInRaid;
+        _stackSizes.AddRange(Config.StackSizeWeights.OrderBy(entry => entry.Key).Select(entry => new StackSizeRow(entry.Key, entry.Value)));
 
         var modDirectory = Path.GetDirectoryName(typeof(ConfigProvider).Assembly.Location);
         var stylesheetPath = Path.Combine(modDirectory!, "wwwroot", "config.css");
@@ -73,15 +119,39 @@
         }
     }
 
+    private void AddStackSize()
+    {
+        var usedCounts = _stackSizes.Select(row => row.Count).ToHashSet();
+        var count = Enumerable.Range(1, TarcoinsModConfig.MaxStackSize).First(size => !usedCounts.Contains(size));
+        _stackSizes.Add(new StackSizeRow(count, 1));
+    }
+
     private async Task SaveAsync()
     {
         if (_saving) return;
 
+        if (MaxInRaid < 1)
+        {
+            Snackbar.Add("Enter an in-raid carry limit of at least 1.", Severity.Error);
+            return;
+        }
+
+        var stackSizeWeights = new Dictionary<int, int>();
+        foreach (var stackSize in _stackSizes)
+        {
+            if (stackSize.Count is < 1 or > TarcoinsModConfig.MaxStackSize || stackSize.Weight <= 0 || !stackSizeWeights.TryAdd(stackSize.Count, stackSize.Weight))
+            {
+                _stackSizesError = $"Use a unique count from 1 to {TarcoinsModConfig.MaxStackSize} and a positive weight for each row.";
+                return;
+            }
+        }
+
+        _stackSizesError = null;
         _saving = true;
 
         try
         {
-            await Provider.SaveAsync(Chance, IncludeFollowers);
+            await Provider.SaveAsync(Chance, IncludeFollowers, stackSizeWeights, MaxInRaid);
             Snackbar.Add("Settings saved.", Severity.Success);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

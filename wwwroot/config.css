@@ -120,3 +120,42 @@
         justify-self: start;
     }
 }
+
+
+.mod-settings .settings-stack-sizes {
+    display: grid;
+    gap: 0.75rem;
+    padding-block: 1rem 1.25rem;
+    border-top: 1px solid var(--settings-border);
+}
+
+.mod-settings .settings-stack-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+}
+
+.mod-settings .settings-stack-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(3.5rem, auto) auto;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.mod-settings .settings-stack-row .mud-input-control {
+    margin: 0;
+}
+
+.mod-settings .settings-stack-percentage {
+    color: var(--settings-muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+.mod-settings .settings-remove:focus-visible {
+    outline: 2px solid var(--settings-accent);
+    outline-offset: 2px;
+}
